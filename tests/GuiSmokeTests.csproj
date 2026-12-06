@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net48</TargetFramework><UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting><GenerateAssemblyInfo>false</GenerateAssemblyInfo><EnableDefaultCompileItems>false</EnableDefaultCompileItems><StartupObject>GuiSmokeTests</StartupObject><LangVersion>7.3</LangVersion></PropertyGroup>
+<ItemGroup><Compile Include="../Core.cs"/><Compile Include="../Gui.cs"/><Compile Include="../UpdateProtocol.cs"/><Compile Include="../Updater.cs"/><Compile Include="GuiSmokeTests.cs"/><Reference Include="System.Web.Extensions"/><PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="All"/></ItemGroup>
+</Project>

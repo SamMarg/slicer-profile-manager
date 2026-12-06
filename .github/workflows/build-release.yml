@@ -1,0 +1,77 @@
+name: Build, test, and release
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Choose build version
+        id: version
+        shell: pwsh
+        run: '"version=3.1.${{ github.run_number }}.${{ github.run_attempt }}" >> $env:GITHUB_OUTPUT'
+      - name: Test profile operations and update protocol
+        run: dotnet run --project CoreTests.csproj --configuration Release
+      - name: Build Windows executable
+        shell: pwsh
+        run: ./build.ps1 -Version '${{ steps.version.outputs.version }}' -Output out
+      - name: Test Windows GUI and executable replacement
+        shell: pwsh
+        run: |
+          dotnet build tests/GuiSmokeTests.csproj --configuration Release --output smoke
+          if ($LASTEXITCODE -ne 0) { throw 'GUI test build failed.' }
+          $env:SPM_TEST_EXE = Join-Path $PWD 'out/SlicerProfileManager.exe'
+          & ./smoke/GuiSmokeTests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Windows GUI or updater test failed.' }
+      - name: Package immutable update manifest
+        shell: pwsh
+        run: |
+          $exe = Get-Item out/SlicerProfileManager.exe
+          $manifest = @{
+            version = '${{ steps.version.outputs.version }}'
+            commit = '${{ github.sha }}'
+            size = $exe.Length
+            sha256 = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            url = 'https://github.com/SamMarg/slicer-profile-manager/releases/download/v${{ steps.version.outputs.version }}/SlicerProfileManager.exe'
+          }
+          $manifest | ConvertTo-Json | Set-Content out/update.json -Encoding utf8
+          "$($manifest.sha256)  SlicerProfileManager.exe" | Set-Content out/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-release
+          path: |
+            out/SlicerProfileManager.exe
+            out/update.json
+            out/SHA256SUMS.txt
+          if-no-files-found: error
+  release:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-release
+          path: release
+      - name: Publish latest tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.windows.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          gh release create "v$VERSION" release/SlicerProfileManager.exe release/update.json release/SHA256SUMS.txt --target "$COMMIT_SHA" --title "Slicer Profile Manager $VERSION" --notes "Built and tested from commit $COMMIT_SHA. Download SlicerProfileManager.exe to run the app, or use Update app in an existing copy." --latest
